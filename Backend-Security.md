@@ -29,8 +29,9 @@ La API usa tokens **JWT** (no sesiones). El flujo:
 - `GET /tracking/**` (seguimiento de envío por número, sin login)
 - `GET /templates/*` (una plantilla publicada, por slug)
 - `POST /coupons/validate`
+- Lecturas del catálogo: `GET /categories/**`, `GET /products/**`, `GET /inventory/*` (salvo `/inventory/low-stock`, que sigue exigiendo `ADMIN`) — navegar el catálogo no requiere login; solo sus mutaciones lo requieren.
 
-Todo lo demás bajo `/api/v1/` requiere JWT válido (configurado en `SecurityConfig`, que deniega por defecto con `anyRequest().authenticated()` y solo abre la lista de arriba). Esto incluye, hoy, **la lectura del catálogo**: `GET /categories` y `GET /products` no son públicos, requieren login igual que cualquier otro endpoint — ver el aviso en [[Backend API Reference]].
+Todo lo demás bajo `/api/v1/` requiere JWT válido (configurado en `SecurityConfig`, que deniega por defecto con `anyRequest().authenticated()` y solo abre la lista de arriba).
 
 ### Claims del token
 
@@ -45,7 +46,7 @@ Todo lo demás bajo `/api/v1/` requiere JWT válido (configurado en `SecurityCon
 }
 ```
 
-El claim `roles` se convierte en `GrantedAuthority` de Spring Security **sin** el prefijo `ROLE_` (a diferencia del comportamiento por defecto de Spring Security) — por eso las reglas usan `hasRole('ADMIN')` y no `hasRole('ROLE_ADMIN')`.
+`JwtAuthenticationConverter` convierte cada nombre de rol del claim `roles` en un `GrantedAuthority` con el prefijo `ROLE_` añadido (p. ej. `ADMIN` → `ROLE_ADMIN`), que es el prefijo que Spring Security espera por defecto para `hasRole('ADMIN')`/`@AdminOnly`. El comentario del `RBAC_GUIDE.md` sobre "prefijo vacío" describe una configuración alternativa que el código no aplica realmente — no la sigas al escribir tests u otros clientes que construyan un `GrantedAuthority` a mano (usa `ROLE_ADMIN`, no `ADMIN`).
 
 ### Configuración por entorno
 

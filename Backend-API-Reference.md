@@ -6,7 +6,7 @@ Para explorar la API interactivamente, usa Swagger UI (`/swagger-ui.html`) — v
 
 Columna **Auth**: `público` (sin token), `autenticado` (cualquier usuario logueado), `ADMIN` (rol `ADMIN`).
 
-> **Regla por defecto: todo requiere JWT.** `SecurityConfig` deniega por defecto (`anyRequest().authenticated()`) y solo abre como `público` una lista corta y explícita: `POST /auth/register|login|refresh-token|verify-email|forgot-password|reset-password`, `POST /webhooks/**`, `GET /tracking/**`, `POST /coupons/validate`, `GET /templates/*` (un único segmento — la plantilla publicada por slug), más Actuator/Swagger/estáticos. **Esto incluye el catálogo**: `GET /categories` y `GET /products` no están en esa lista, así que hoy requieren un usuario autenticado igual que cualquier otro endpoint — no son públicos, a pesar de ser lecturas de catálogo. Ten esto en cuenta si `front` necesita navegar el catálogo sin login.
+> **Regla por defecto: todo requiere JWT.** `SecurityConfig` deniega por defecto (`anyRequest().authenticated()`) y solo abre como `público` una lista corta y explícita: `POST /auth/register|login|refresh-token|verify-email|forgot-password|reset-password`, `POST /webhooks/**`, `GET /tracking/**`, `POST /coupons/validate`, `GET /templates/*` (un único segmento — la plantilla publicada por slug), las lecturas de catálogo (`GET /categories/**`, `GET /products/**`, `GET /inventory/*` salvo `/inventory/low-stock`), más Actuator/Swagger/estáticos. Todo lo demás — incluidas todas las mutaciones de catálogo — exige JWT, y las de escritura además exigen el rol adecuado (`ADMIN` en catálogo).
 
 ---
 
@@ -41,28 +41,28 @@ Columna **Auth**: `público` (sin token), `autenticado` (cualquier usuario logue
 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | `/categories` | autenticado | Lista categorías |
-| GET | `/categories/{id}` | autenticado | Detalle de categoría |
-| POST | `/categories` | autenticado | Crea categoría |
-| PUT | `/categories/{id}` | autenticado | Edita categoría |
-| DELETE | `/categories/{id}` | autenticado | Elimina categoría |
-| GET | `/categories/{id}/children` | autenticado | Subcategorías directas |
-| POST | `/categories/{id}/move` | autenticado | Mueve una categoría en la jerarquía |
-| GET | `/products` | autenticado | Lista/búsqueda de productos (filtros, paginación) |
-| GET | `/products/{id}` | autenticado | Detalle de producto |
-| GET | `/products/{id}/availability` | autenticado | Disponibilidad/stock del producto |
+| GET | `/categories` | público | Lista categorías |
+| GET | `/categories/{id}` | público | Detalle de categoría |
+| POST | `/categories` | ADMIN | Crea categoría |
+| PUT | `/categories/{id}` | ADMIN | Edita categoría |
+| DELETE | `/categories/{id}` | ADMIN | Elimina categoría |
+| GET | `/categories/{id}/children` | público | Subcategorías directas |
+| POST | `/categories/{id}/move` | ADMIN | Mueve una categoría en la jerarquía |
+| GET | `/products` | público | Lista/búsqueda de productos (filtros, paginación) |
+| GET | `/products/{id}` | público | Detalle de producto |
+| GET | `/products/{id}/availability` | público | Disponibilidad/stock del producto |
 | POST | `/products` | ADMIN | Crea producto |
 | PUT | `/products/{id}` | ADMIN | Edita producto |
 | PATCH | `/products/{id}/status` | ADMIN | Cambia estado (`DRAFT`/`PUBLISHED`/`ARCHIVED`) |
 | DELETE | `/products/{id}` | ADMIN | Elimina producto |
 | POST | `/products/{id}/variants` | ADMIN | Crea variante |
-| GET | `/products/{id}/variants` | autenticado | Lista variantes |
+| GET | `/products/{id}/variants` | público | Lista variantes |
 | PATCH | `/products/{id}/price` | ADMIN | Cambia precio |
-| GET | `/inventory/{variantId}` | autenticado | Stock de una variante |
+| GET | `/inventory/{variantId}` | público | Stock de una variante |
 | POST | `/inventory/{variantId}/adjust` | ADMIN | Ajusta stock |
 | GET | `/inventory/low-stock` | ADMIN | Variantes con stock bajo |
 
-> `CategoryController` no lleva `@AdminOnly` ni `@PreAuthorize` propios — las rutas de escritura (`POST`/`PUT`/`DELETE`/`move`) solo están protegidas por la regla genérica de `SecurityConfig` (JWT válido), **sin restricción de rol**. Cualquier usuario autenticado, incluido un `CUSTOMER`, puede hoy crear/editar/mover/borrar categorías. A diferencia de `ProductController`, que sí exige `ADMIN` explícitamente en sus mutaciones. Si esto no es intencional, es lo primero a corregir antes de exponer el módulo.
+Todas las lecturas (`GET`) del catálogo son públicas — no requieren login, para que `front` pueda listar/buscar productos y categorías sin autenticar al visitante. Todas las mutaciones (crear/editar/borrar/mover/ajustar stock) exigen `ADMIN`, tanto en `CategoryController` como en `ProductController`/`InventoryController` (`@AdminOnly` en cada método de escritura).
 
 ## Cart (`CartController`)
 
