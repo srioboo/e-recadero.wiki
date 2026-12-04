@@ -20,7 +20,7 @@ Cada módulo se declara como `@ApplicationModule` en su `package-info.java`, ind
 ## Grafo de dependencias entre módulos
 
 ```
-catalog     → shared::security
+catalog     → shared::security, shared::exception
 users       → shared::dto, shared::exception, shared::security
 cart        → shared::dto, shared::exception, shared::security
             → catalog::repository, catalog::domain, catalog::service
@@ -38,7 +38,7 @@ templates   → shared::dto, shared::exception, shared::security
 
 Puntos clave:
 
-- **`catalog` y `users` son las bases**: no dependen de ningún otro módulo de dominio, solo de `shared`.
+- **`catalog` y `users` son las bases**: no dependen de ningún otro módulo de dominio, solo de `shared` (`catalog` ganó la dependencia a `shared::exception` en `specs/004-admin-store-management` al añadir la extensión SEO — `SeoMetaService` usa `BusinessLogicException`; el `ModularityTests.modulesAreConsistent()` del proyecto, que es más estricto que el test de existencia de recursos por módulo, lo detectó como violación real hasta que se declaró en `package-info.java`).
 - **`cart` depende de `catalog`** (necesita precios/stock de producto) pero no de `orders` ni `users` directamente.
 - **`orders` depende de `cart`, `catalog` y `users`** — un pedido nace de un checkout de carrito, y necesita saber quién es el usuario y qué está comprando.
 - **`promotions` depende de `orders` y `cart`** — valida y aplica cupones tanto en el carrito como sobre pedidos ya creados, y escucha eventos de `orders` para registrar el uso de una promoción.

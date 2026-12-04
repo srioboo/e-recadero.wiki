@@ -37,6 +37,10 @@ Columna **Auth**: `público` (sin token), `autenticado` (cualquier usuario logue
 | POST | `/admin/users/{id}/roles` | ADMIN | Asigna un rol |
 | DELETE | `/admin/users/{id}/roles/{roleName}` | ADMIN | Quita un rol |
 
+> **Guarda de último ADMIN (añadida en `specs/004-admin-store-management`, US4)**: `DELETE /admin/users/{id}/roles/ADMIN` responde `409` con `error_code: LAST_ADMIN` si revocar ese rol dejaría el sistema sin ningún usuario `ADMIN`. Antes de esta feature, `UserRoleService.revokeRole` borraba la asignación sin ninguna comprobación — un gap real contra el propio FR-016/SC-005 de `specs/002-backend-ecommerce`. Implementado con un `UserRoleRepository.countByRoleName(String)` y el chequeo al inicio de `revokeRole`; es la única fuente de verdad (no hay equivalente "solo UI" en `admin` — ver [[Admin Gestion de Usuarios]]).
+>
+> **Bug conocido, bloqueante para probar este módulo en vivo**: a fecha de `004-admin-store-management`, `POST /auth/register` y `POST /auth/login` devuelven `500` para cualquier usuario. Causa: `UserProfile.notificationPreferences` está mapeado como `String` en JPA pero la columna real es `jsonb`; tanto el registro como el login intentan crear automáticamente una fila de perfil y fallan en ese insert. No es algo que ninguna feature reciente haya tocado — es preexistente y pendiente de arreglo en el módulo `users`.
+
 ## Catalog (`CategoryController`, `ProductController`, `InventoryController`)
 
 | Método | Ruta | Auth | Descripción |
@@ -51,6 +55,10 @@ Columna **Auth**: `público` (sin token), `autenticado` (cualquier usuario logue
 | GET | `/products` | público | Lista/búsqueda de productos (filtros, paginación) |
 | GET | `/products/{id}` | público | Detalle de producto |
 | GET | `/products/{id}/availability` | público | Disponibilidad/stock del producto |
+| GET | `/products/{id}/seo-meta` | público | Metadatos SEO del producto (título, descripción, OG, canonical, robots, JSON-LD) — con valores calculados por defecto si no se ha personalizado ninguno |
+| PUT | `/products/{id}/seo-meta` | ADMIN | Edita los metadatos SEO del producto |
+| GET | `/categories/{id}/seo-meta` | público | Metadatos SEO de la categoría, misma forma que el de producto |
+| PUT | `/categories/{id}/seo-meta` | ADMIN | Edita los metadatos SEO de la categoría |
 | POST | `/products` | ADMIN | Crea producto |
 | PUT | `/products/{id}` | ADMIN | Edita producto |
 | PATCH | `/products/{id}/status` | ADMIN | Cambia estado (`DRAFT`/`PUBLISHED`/`ARCHIVED`) |
@@ -63,6 +71,10 @@ Columna **Auth**: `público` (sin token), `autenticado` (cualquier usuario logue
 | GET | `/inventory/low-stock` | ADMIN | Variantes con stock bajo |
 
 Todas las lecturas (`GET`) del catálogo son públicas — no requieren login, para que `front` pueda listar/buscar productos y categorías sin autenticar al visitante. Todas las mutaciones (crear/editar/borrar/mover/ajustar stock) exigen `ADMIN`, tanto en `CategoryController` como en `ProductController`/`InventoryController` (`@AdminOnly` en cada método de escritura).
+
+> **Endpoints de SEO (`SeoMetaController`, añadidos en `specs/004-admin-store-management`)**: `ProductSeoMeta`/`CategorySeoMeta` son extensiones nuevas y aditivas del módulo `catalog` (tablas propias, 1:1 por `productId`/`categoryId`, sin id propio). El `GET` es público igual que el resto de lecturas de Catalog — necesario para que `front` pinte el `<head>` sin autenticar al visitante — y el `PUT` exige `ADMIN`. Nota de implementación: el patrón de `permitAll` de `SecurityConfig` para `/products/*` solo cubre un segmento de ruta tras `/products/`, así que `/products/{id}/seo-meta` (dos segmentos) necesitó su propio patrón explícito — si añades otro sub-recurso público de Catalog con más de un segmento, revisa esto primero en vez de asumir que hereda el `permitAll` existente.
+>
+> **`DELETE` de catálogo es en realidad un archivado**: ni `DELETE /categories/{id}` ni la baja de un producto borran la fila — archivan en cascada (una categoría archivada archiva también sus productos). No hay un modo que bloquee el borrado si tiene hijos/productos asociados.
 
 ## Cart (`CartController`)
 
@@ -98,10 +110,15 @@ Todas requieren autenticación (`@Authenticated` a nivel de clase, base `/cart`)
 | POST | `/orders/{id}/shipment/webhook` | autenticado | Webhook de actualización de envío de un proveedor externo |
 | GET | `/tracking/{trackingNumber}` | público | Seguimiento de envío por número de tracking |
 | GET | `/admin/orders` | ADMIN | Lista todos los pedidos |
+| GET | `/admin/orders/{id}` | ADMIN | Detalle completo de cualquier pedido (añadido en `specs/004-admin-store-management`, ver nota abajo) |
 | PATCH | `/admin/orders/{id}/status` | ADMIN | Cambia el estado de un pedido |
 | POST | `/admin/orders/{id}/shipment` | ADMIN | Registra/actualiza el envío |
 
 > `/orders/{id}/shipment/webhook` no cae bajo el `POST /webhooks/**` público de `SecurityConfig` (es una ruta distinta), así que hoy exige un JWT de usuario como cualquier otro endpoint — el propio código señala esto como pendiente: un webhook de un proveedor de envíos externo no puede autenticarse con el login de un cliente, necesita su propio mecanismo (firma/secreto compartido). No usarlo en producción tal cual sin revisar `OrderController` primero.
+
+> **`GET /admin/orders/{id}` (añadido en `specs/004-admin-store-management`, US2)**: antes de esta feature, todo endpoint con detalle de pedido (`GET /orders/{id}`, `/payment`, `/shipment`, `cancel`, `refund`) estaba filtrado por propiedad (`OrderService.getOwnedOrder`) y devolvía `404` para un admin viendo el pedido de otro usuario — `AdminOrderController` solo tenía listado/cambio de estado/alta de envío, ninguno con el detalle completo. Se añadió esta lectura pura (`OrderService.getOrderForAdmin`, reusa el mapeador privado `toDetail()` ya usado por los otros dos call sites) para que la pantalla de detalle de pedido de `admin` pudiera existir. Sin cambios de validación ni de esquema.
+>
+> **Cancelación/reembolso vía `PATCH /admin/orders/{id}/status` es un cambio de estado, no una operación de negocio completa**: a diferencia de `PATCH /orders/{id}/cancel` y `POST /orders/{id}/refund` (los endpoints de cliente), forzar el estado a `CANCELLED`/`REFUNDED` como admin a través de este endpoint no libera inventario ni crea un registro de transacción de reembolso — es un flip de estado puro, reutilizando el mismo mapa de transiciones. Pendiente de endpoints admin-scoped equivalentes a los de cliente si se necesita el efecto completo.
 
 **Estados de pedido** (`OrderStatus`): `PENDING → CONFIRMED → SHIPPED → DELIVERED`, o `CANCELLED`.
 **Estados de pago** (`PaymentStatus`): `PENDING`, `AUTHORIZED`, `CAPTURED`, `FAILED`, `REFUNDED`.
@@ -168,7 +185,7 @@ Todas requieren autenticación (`@Authenticated` a nivel de clase, base `/cart`)
 
 - **Paginación**: los endpoints de listado devuelven una envoltura de paginación común (`shared.dto` — `PaginationResponse`), no arrays sueltos.
 - **Errores**: formato consistente gestionado por el manejador global de excepciones de `shared/exception/` (código de error, mensaje, detalles) — nunca stacktrace en `prod` (`server.error.include-stacktrace: never`).
-- **IDs**: la mayoría de entidades usan `UUID`, no enteros autoincrementales (excepción notable: el objeto `user` embebido en la respuesta de login usa un `id` numérico de ejemplo en la documentación — comprobar el contrato real de `users-contract.md`).
+- **IDs**: pese a lo que sugieren los contratos originales (`*-contract.md`, que documentan `UUID` como tipo de id aspiracional), **todas** las entidades verificadas contra el código real (`catalog`, `orders`, `users`, `promotions`) usan `Long` autoincremental — no hay ningún `UUID` como clave primaria en el backend actual. Esto se confirmó explícitamente al adaptar `admin`/`front` al backend real en `specs/004-admin-store-management` (Decisión 6 de ese spec) — no asumas `UUID` en ningún cliente nuevo sin comprobar el entity/DTO real primero.
 - **Versionado**: toda la API vive bajo `/api/v1` (context-path fijo en `server.servlet.context-path`).
 
 Para los esquemas exactos de request/response de cada endpoint, la fuente de verdad es Swagger UI en caliente o `specs/002-backend-ecommerce/contracts/<módulo>-contract.md`.

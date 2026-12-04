@@ -55,7 +55,7 @@ back/
 │   └── RecaderoApplication.java
 ├── src/main/resources/
 │   ├── application.yml, application-{dev,prod,test}.yml
-│   └── db/migration/   # Migraciones Flyway (V1…V14)
+│   └── db/migration/   # Migraciones Flyway (V1…V15)
 └── src/test/java/...
 ```
 

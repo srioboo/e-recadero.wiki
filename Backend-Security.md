@@ -29,7 +29,7 @@ La API usa tokens **JWT** (no sesiones). El flujo:
 - `GET /tracking/**` (seguimiento de envío por número, sin login)
 - `GET /templates/*` (una plantilla publicada, por slug)
 - `POST /coupons/validate`
-- Lecturas del catálogo: `GET /categories/**`, `GET /products/**`, `GET /inventory/*` (salvo `/inventory/low-stock`, que sigue exigiendo `ADMIN`) — navegar el catálogo no requiere login; solo sus mutaciones lo requieren.
+- Lecturas del catálogo: `GET /categories/**`, `GET /products/**`, `GET /inventory/*` (salvo `/inventory/low-stock`, que sigue exigiendo `ADMIN`) — navegar el catálogo no requiere login; solo sus mutaciones lo requieren. Esto incluye `GET /products/{id}/seo-meta` y `GET /categories/{id}/seo-meta` (añadidos en `specs/004-admin-store-management`): el patrón `permitAll` de `/products/*` solo cubre un segmento de ruta, así que estas rutas de dos segmentos necesitaron su propia entrada explícita en `SecurityConfig` — si se hubiera asumido que heredaban el patrón existente, habrían quedado bloqueadas pese a no tener `@AdminOnly` en el método `GET`.
 
 Todo lo demás bajo `/api/v1/` requiere JWT válido (configurado en `SecurityConfig`, que deniega por defecto con `anyRequest().authenticated()` y solo abre la lista de arriba).
 
@@ -69,6 +69,8 @@ Todo lo demás bajo `/api/v1/` requiere JWT válido (configurado en `SecurityCon
 | `ADMIN` | Máximo | Acceso total: todos los módulos, usuarios y configuración |
 
 No existe un login separado para administradores: `ADMIN` es simplemente un rol más sobre la misma cuenta de usuario. Todo lo que cuelga de `/api/v1/admin/**` exige el rol `ADMIN`, tanto a nivel de `SecurityConfig` (`.requestMatchers("/admin/**").hasRole("ADMIN")`) como de método (`@AdminOnly` en el controlador).
+
+**Guarda de último ADMIN**: `DELETE /admin/users/{id}/roles/ADMIN` no permite dejar el sistema sin ningún `ADMIN` — responde `409`/`LAST_ADMIN` si ese usuario es el último que tiene el rol (`UserRoleService.revokeRole`, ver [[Backend API Reference]]). Es una comprobación del propio backend, no delegada a ningún cliente — un `admin` sin esta pantalla seguiría protegido igual.
 
 ### Cómo se protege un endpoint
 
